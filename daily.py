@@ -545,12 +545,30 @@ def queryUsage(s):
 # ---------- 各任务配方（全部经过实测） ----------
 def t_sign(s, uid, nick, log):
     r = s.post(BASE + "/v2/billing/meter/daily-checkin", json={}, timeout=20, verify=False)
-    r.raise_for_status()
-    d = r.json()
+    # 服务端把「今天已签到」包装成 HTTP 400 + code=10001，属正常业务返回。
+    # 不能 raise_for_status，否则会中断后面全部任务。
+    if r.status_code >= 400:
+        try:
+            d = r.json()
+        except Exception:
+            d = {}
+        code = d.get("code")
+        msg = str(d.get("msg", ""))
+        if code == 10001 or "已签到" in msg or "already" in msg.lower():
+            log("   ✅签到: 今天已签到（code=%s），跳过" % code)
+            return
+        log("   ⚠️签到接口 HTTP %s code=%s msg=%s，跳过继续其他任务" %
+            (r.status_code, code, msg[:40] or "-"))
+        return
+    try:
+        d = r.json()
+    except Exception:
+        log("   ⚠️签到接口返回非 JSON（HTTP %s），跳过" % r.status_code)
+        return
     if d.get("code") in (0, 200):
         log("   ✅签到成功 +%s积分 连签%s天" % (d.get("data", {}).get("credit", "?"), d.get("data", {}).get("streak_days", "?")))
     else:
-        log("   ✅签到: %s" % (d.get("msg", "")[:40] or "已签到"))
+        log("   ✅签到: %s" % (str(d.get("msg", ""))[:40] or "已签到"))
 
 
 def t_accept_all(s, uid, nick, log):
