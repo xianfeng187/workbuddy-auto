@@ -8,3 +8,4 @@ wb_refresh_tokens.example.jsonc
 trae-*.json
 run.log
 trae.log
+/.DS_Store
