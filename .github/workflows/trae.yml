@@ -1,0 +1,53 @@
+name: Trae
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trae
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: Asia/Shanghai
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Pull token state from private repo
+        env:
+          WB_STATE_PAT: ${{ secrets.WB_STATE_PAT }}
+          STATE_REPO: ${{ vars.STATE_REPO || 'workbuddy-token-state' }}
+        run: python sync_state.py pull
+
+      - name: Run Trae check-in
+        id: trae
+        env:
+          TRAE_ACCOUNTS: ${{ secrets.TRAE_ACCOUNTS }}
+          TRAE_REFRESH_TOKEN: ${{ secrets.TRAE_REFRESH_TOKEN }}
+          TRAE_DEVICE_ID: ${{ secrets.TRAE_DEVICE_ID }}
+          TRAE_MACHINE_ID: ${{ secrets.TRAE_MACHINE_ID }}
+          TRAE_DEVICE_KEY_PEM: ${{ secrets.TRAE_DEVICE_KEY_PEM }}
+          TRAE_DEVICE_PUB_PEM: ${{ secrets.TRAE_DEVICE_PUB_PEM }}
+          TRAE_BATCH: all
+        run: |
+          set -o pipefail
+          python trae_checkin.py 2>&1 | tee trae.log
+
+      - name: Push token state and logs to private repo
+        if: ${{ always() }}
+        env:
+          WB_STATE_PAT: ${{ secrets.WB_STATE_PAT }}
+          STATE_REPO: ${{ vars.STATE_REPO || 'workbuddy-token-state' }}
+        run: python sync_state.py push trae
