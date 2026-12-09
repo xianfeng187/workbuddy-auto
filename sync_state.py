@@ -23,6 +23,7 @@ sync_state.py — 公有脚本仓库 <-> 私有状态仓库 的 token / 日志�
 状态文件清单（在私有仓库根目录，与脚本同目录）：
   wb_refresh_tokens.json    WorkBuddy 轮换后的 token（含 AT/RT）
   .trae_token_cache.json    Trae 轮换后的 token 缓存
+  .trae_checkin_state.json  Trae 9074 冷却 / 当日已签状态（多轮补签的关键）
   trae-*.json               Trae 账号凭据文件（如有）
 日志：logs/YYYYMMDD-HHMMSS-<tag>.log
 """
@@ -40,6 +41,7 @@ API = "https://api.github.com"
 STATE_FILES = [
     "wb_refresh_tokens.json",
     ".trae_token_cache.json",
+    ".trae_checkin_state.json",
 ]
 
 LOG_FILES = {
