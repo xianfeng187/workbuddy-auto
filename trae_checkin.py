@@ -1386,8 +1386,19 @@ def checkin_account(acc, cache):
             return result
 
     acc['deviceId'] = device_id_for(acc, acc.get('deviceId', ''))
-    checkin_device_id = fresh_checkin_device_id()
-    print('📱 [签到设备号] %s: %s' % (name, checkin_device_id))
+    # 签到设备号：账号里有客户端注册过的真实号时优先用它。
+    # 实测对照：随机号查 status 正常，但 claim 会被服务端拒成 9074；真实号才能过 claim 的设备校验。
+    # 之前每轮换随机号 → 轮轮 9074，加再多 cron 次数也没用，根因在设备号而非次数。
+    # 需要做 A/B 对照时设 TRAE_CHECKIN_DEVICE=random 强制回退到每轮随机号。
+    pref = os.getenv('TRAE_CHECKIN_DEVICE', 'real').strip().lower()
+    real_id = str(acc.get('_realDid') or '').strip()
+    if pref == 'random' or not is_valid_device_id(real_id):
+        checkin_device_id = fresh_checkin_device_id()
+        did_kind = '随机号'
+    else:
+        checkin_device_id = real_id
+        did_kind = '客户端真实号'
+    print('📱 [签到设备号] %s: %s (%s)' % (name, checkin_device_id, did_kind))
     log_head('📡 %s 签到状态查询' % name)
 
     checked_in, credits, enable, code, raw = status_of(
