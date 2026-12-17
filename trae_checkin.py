@@ -451,6 +451,11 @@ def apply_cache(accounts, cache=None):
             # 只有缓存里的 token 比环境变量里的更新（有效期更大）才覆盖，
             # 否则环境变量里刚换上的新 token 会被旧缓存顶回去。
             if int(rec.get('expiresAt') or 0) >= _jwt_exp(a.get('accessToken') or ''):
+                # 覆盖前留一份 Secret 里的原始凭证：缓存 RT 若被别处轮换顶失效，
+                # 可用它自愈回退（见 _fallback_to_secret）。仅首次覆盖时保存。
+                if not a.get('_secretAccessToken') and a.get('accessToken'):
+                    a['_secretAccessToken'] = a['accessToken']
+                    a['_secretRefreshToken'] = a.get('refreshToken', '')
                 a['accessToken'] = rec['accessToken']
                 if rec.get('refreshToken'):
                     a['refreshToken'] = rec['refreshToken']
@@ -880,8 +885,41 @@ def _jwt_exp(token):
     return 0
 
 
+def _rt_invalid(msg):
+    """refresh 失败信息是否为 refreshToken 失效类（回退 Secret 原始凭证才有意义）。"""
+    s = str(msg)
+    return ('20101' in s) or ('10101' in s)
+
+
+def _drop_cache_for_account(cache, acc):
+    """清掉缓存里指向本账号的所有历史键。
+
+    apply_cache 按 JWT uid 归位，历史键可能是 账号1 / 1 / uid 多种写法；
+    只删 _acct_key(acc) 会漏掉旧键，下一轮又被盖回失效 token。
+    """
+    uid = str(acc.get('uid') or '').strip()
+    key = _acct_key(acc)
+    drop = []
+    for k, rec in cache.items():
+        if not isinstance(rec, dict):
+            continue
+        if k == key or (uid and k == uid):
+            drop.append(k)
+        elif uid and _jwt_uid(rec.get('accessToken') or '') == uid:
+            drop.append(k)
+    for k in drop:
+        cache.pop(k, None)
+    if drop:
+        print('🧹 [自愈] 已清除 %d 条失效 token 缓存' % len(drop))
+    return drop
+
+
 def ensure_token(acc, cache):
-    """accessToken 缺失时直接续期；返回 (ok, msg)。续期成功即回写缓存与账号文件。"""
+    """accessToken 缺失/失效时续期；返回 (ok, msg)。续期成功即回写缓存与账号文件。
+
+    自愈：缓存里的 refreshToken 若被别处轮换顶失效（20101/10101），
+    自动改用 apply_cache 保留下来的 Secret 原始凭证重试一次，成功后清掉坏缓存。
+    """
     if not acc.get('refreshToken'):
         return False, '无 refreshToken，无法刷新'
     try:
@@ -889,14 +927,26 @@ def ensure_token(acc, cache):
     except Exception:
         keys = None
     new_at, new_rt, msg = refresh(acc['refreshToken'], keys)
+    fallback = ''
+    if not new_at and _rt_invalid(msg):
+        orig_rt = (acc.get('_secretRefreshToken') or '').strip()
+        if orig_rt and orig_rt != acc.get('refreshToken'):
+            fallback = '（缓存凭证失效，已回退 Secret 原始凭证）'
+            print('🔄 [自愈] 缓存 refreshToken 失效，改用 Secret 原始凭证重试 ...')
+            new_at, new_rt, msg = refresh(orig_rt, keys)
+            if not new_at:
+                print('   ⚠️  原始凭证同样失效: %s（需重新提取）' % msg)
     if not new_at:
         return False, msg
     acc['accessToken'] = new_at
     if new_rt:
         acc['refreshToken'] = new_rt
+    # 续期成功后清掉该账号的所有旧键，只留下面 put_cache 即将写入的新键，
+    # 避免历史键里的旧 token 在下一轮 apply_cache 时又盖回来。
+    _drop_cache_for_account(cache, acc)
     put_cache(cache, acc)
     persist_tokens(acc)
-    return True, '已刷新 accessToken'
+    return True, '已刷新 accessToken' + fallback
 
 
 def persist_tokens(acc):
