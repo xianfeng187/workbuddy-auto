@@ -1605,6 +1605,11 @@ def run_account(idx, acc, do_desktop):
             log("   ⚠️ %s 跳过: %s" % (name, type(exc).__name__))
             return None
 
+    # GitHub Actions 默认安全模式：只签到+领奖，不模拟客户端行为，避免客户端掉线。
+    # 本机运行或显式设置 WB_FULL_TASKS=1 时，才执行完整成长任务。
+    ci_only = (os.environ.get("GITHUB_ACTIONS", "").strip().lower() == "true"
+               and os.environ.get("WB_FULL_TASKS", "").strip() != "1")
+
     log("")
     log("╭─ 👤 账号%d  %s" % (idx, acc.get("note", "")))
     # 查询
@@ -1642,27 +1647,30 @@ def run_account(idx, acc, do_desktop):
     log("  ☁️ ── 云端任务 ──")
     safe_task("接受任务", t_accept_all, s, uid, nick, log)
     safe_task("签到", t_sign, s, uid, nick, log)
-    safe_task("专家团", t_team_3, s, uid, nick, log)
-    safe_task("应用发现", t_buddy_apps, s, uid, nick, log)
-    safe_task("主题装扮", t_theme, s, uid, nick, log)
-    safe_task("资料库", t_library, s, uid, nick, log)
-    safe_task("画布自动化", t_canvas_automation, s, uid, nick, log)
-    safe_task("专家体验", t_expert_5, s, uid, nick, log)
-    safe_task("专家精选", t_expert_experience_tasks, s, uid, nick, log)
-    safe_task("模板体验", t_template_5, s, uid, nick, log)
-    safe_task("模型对话", t_glm52, s, uid, nick, log)
-    safe_task("黑猫任务", t_black_cat, s, uid, nick, log)
-    safe_task("徽章任务", t_badges, s, uid, nick, log)
-    safe_task("抽奖", t_lottery, s, uid, nick, log)
-    safe_task("盲盒", t_blindbox, s, uid, nick, log)
-    safe_task("Buddy信息", t_buddy_info, s, uid, nick, log)
-    safe_task("派猫旅行", t_travel, s, uid, nick, log)
-    safe_task("连签兑换", t_redeem, s, uid, nick, log, streak.get("days"))
-    safe_task("礼包补偿", t_gift_compensation, s, uid, nick, log)
-    safe_task("首次Buddy", t_first_buddy, s, uid, nick, log)
-    safe_task("补签卡", t_makeup, s, uid, nick, log)
-    safe_task("工作台", t_workstation, s, uid, nick, log, tok)
-    safe_task("新任务检测", t_unknown_tasks, s, uid, nick, log)
+    if ci_only:
+        log("   GitHub 安全模式：跳过模拟客户端任务，避免客户端掉线")
+    else:
+        safe_task("专家团", t_team_3, s, uid, nick, log)
+        safe_task("应用发现", t_buddy_apps, s, uid, nick, log)
+        safe_task("主题装扮", t_theme, s, uid, nick, log)
+        safe_task("资料库", t_library, s, uid, nick, log)
+        safe_task("画布自动化", t_canvas_automation, s, uid, nick, log)
+        safe_task("专家体验", t_expert_5, s, uid, nick, log)
+        safe_task("专家精选", t_expert_experience_tasks, s, uid, nick, log)
+        safe_task("模板体验", t_template_5, s, uid, nick, log)
+        safe_task("模型对话", t_glm52, s, uid, nick, log)
+        safe_task("黑猫任务", t_black_cat, s, uid, nick, log)
+        safe_task("徽章任务", t_badges, s, uid, nick, log)
+        safe_task("抽奖", t_lottery, s, uid, nick, log)
+        safe_task("盲盒", t_blindbox, s, uid, nick, log)
+        safe_task("Buddy信息", t_buddy_info, s, uid, nick, log)
+        safe_task("派猫旅行", t_travel, s, uid, nick, log)
+        safe_task("连签兑换", t_redeem, s, uid, nick, log, streak.get("days"))
+        safe_task("礼包补偿", t_gift_compensation, s, uid, nick, log)
+        safe_task("首次Buddy", t_first_buddy, s, uid, nick, log)
+        safe_task("补签卡", t_makeup, s, uid, nick, log)
+        safe_task("工作台", t_workstation, s, uid, nick, log, tok)
+        safe_task("新任务检测", t_unknown_tasks, s, uid, nick, log)
     # 领奖
     log("  🎁 ── 领奖 ──")
     try:
