@@ -93,6 +93,30 @@ BASE = "https://www.workbuddy.cn"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) WorkBuddy/5.5.4 Chrome/138.0.7204.251 Electron/37.10.3 Safari/537.36"
 QQ_TPL = "cb_y5Dy46tPQGGWtueMxXbe"          # 企鹅教师助手模板
 
+# ---------- 代理支持 ----------
+# GitHub Actions 等海外 CI 的出口 IP 会被 workbuddy.cn 判定为异地登录，
+# 触发服务端撤销 session，导致桌面客户端被踢下线要求重新登录。
+# 配置 WB_PROXY（国内 HTTP 代理，如 http://host:port）后，所有对远程 API 的请求
+# 走该代理，出口 IP 与客户端一致，避免风控。不配置则行为完全不变。
+WB_PROXY = os.environ.get("WB_PROXY", "").strip()
+
+
+def _remote_session():
+    """创建访问远程 API 的会话；配置了 WB_PROXY 时显式注入代理。
+    注意：脚本各处设 trust_env=False 忽略系统代理，因此必须显式设置 proxies。"""
+    s = requests.Session()
+    s.trust_env = False
+    if WB_PROXY:
+        s.proxies = {"http": WB_PROXY, "https": WB_PROXY}
+    return s
+
+
+def _local_session():
+    """访问本机地址（127.0.0.1 守护进程）的会话，绝不走代理。"""
+    s = requests.Session()
+    s.trust_env = False
+    return s
+
 
 # ---------- 专家市场数据（内联，无需外部模块） ----------
 EXPERT_MARKETPLACE_URL = "https://acc-1258344699.cos.accelerate.myqcloud.com/workbuddy/expert-marketplace/expert_center.json"
@@ -111,8 +135,7 @@ def fetch_expert_marketplace():
     if _expert_cache is not None:
         return _expert_cache
     try:
-        s = requests.Session()
-        s.trust_env = False
+        s = _remote_session()
         s.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
         r = s.get(EXPERT_MARKETPLACE_URL, timeout=15, verify=False)
         if r.status_code == 200:
@@ -230,7 +253,7 @@ def jwt_user(tok):
 
 def refresh_one(rt):
     """刷新单个RT，返回 (新AT, 新RT) 或 (None, 错误信息)"""
-    s = requests.Session(); s.trust_env = False
+    s = _remote_session()
     r = s.post(REFRESH_URL, json={}, timeout=20, verify=False,
                headers={"X-Refresh-Token": rt, "X-Auth-Refresh-Source": "plugin",
                         "Content-Type": "application/json"})
@@ -419,7 +442,7 @@ NO_DESKTOP = "--no-desktop" in sys.argv
 
 # ---------- 基础 ----------
 def new_api(tok):
-    s = requests.Session(); s.trust_env = False
+    s = _remote_session()
     s.headers.update({"Authorization": "Bearer " + tok, "Content-Type": "application/json",
                       "Accept": "application/json, text/plain, */*", "Origin": BASE,
                       "Referer": BASE + "/profile/growth-center", "User-Agent": UA})
