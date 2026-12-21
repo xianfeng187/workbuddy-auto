@@ -1597,6 +1597,14 @@ def run_account(idx, acc, do_desktop):
         print(line)
         msgs.append(line)
 
+    def safe_task(name, fn, *args):
+        """单个任务失败不影响签到和其余任务；服务端偶发非 JSON 时只跳过该任务。"""
+        try:
+            return fn(*args)
+        except Exception as exc:
+            log("   ⚠️ %s 跳过: %s" % (name, type(exc).__name__))
+            return None
+
     log("")
     log("╭─ 👤 账号%d  %s" % (idx, acc.get("note", "")))
     # 查询
@@ -1632,32 +1640,36 @@ def run_account(idx, acc, do_desktop):
         log("── 桌面任务跳过(--no-desktop): RichMeow=%s skill_1=%s ──" % (need_rich, need_skill))
     # 任务
     log("  ☁️ ── 云端任务 ──")
-    t_accept_all(s, uid, nick, log)
-    t_sign(s, uid, nick, log)
-    t_team_3(s, uid, nick, log)
-    t_buddy_apps(s, uid, nick, log)
-    t_theme(s, uid, nick, log)
-    t_library(s, uid, nick, log)
-    t_canvas_automation(s, uid, nick, log)
-    t_expert_5(s, uid, nick, log)
-    t_expert_experience_tasks(s, uid, nick, log)
-    t_template_5(s, uid, nick, log)
-    t_glm52(s, uid, nick, log)
-    t_black_cat(s, uid, nick, log)
-    t_badges(s, uid, nick, log)
-    t_lottery(s, uid, nick, log)
-    t_blindbox(s, uid, nick, log)
-    t_buddy_info(s, uid, nick, log)
-    t_travel(s, uid, nick, log)
-    t_redeem(s, uid, nick, log, streak.get("days"))
-    t_gift_compensation(s, uid, nick, log)
-    t_first_buddy(s, uid, nick, log)
-    t_makeup(s, uid, nick, log)
-    t_workstation(s, uid, nick, log, tok)
-    t_unknown_tasks(s, uid, nick, log)
+    safe_task("接受任务", t_accept_all, s, uid, nick, log)
+    safe_task("签到", t_sign, s, uid, nick, log)
+    safe_task("专家团", t_team_3, s, uid, nick, log)
+    safe_task("应用发现", t_buddy_apps, s, uid, nick, log)
+    safe_task("主题装扮", t_theme, s, uid, nick, log)
+    safe_task("资料库", t_library, s, uid, nick, log)
+    safe_task("画布自动化", t_canvas_automation, s, uid, nick, log)
+    safe_task("专家体验", t_expert_5, s, uid, nick, log)
+    safe_task("专家精选", t_expert_experience_tasks, s, uid, nick, log)
+    safe_task("模板体验", t_template_5, s, uid, nick, log)
+    safe_task("模型对话", t_glm52, s, uid, nick, log)
+    safe_task("黑猫任务", t_black_cat, s, uid, nick, log)
+    safe_task("徽章任务", t_badges, s, uid, nick, log)
+    safe_task("抽奖", t_lottery, s, uid, nick, log)
+    safe_task("盲盒", t_blindbox, s, uid, nick, log)
+    safe_task("Buddy信息", t_buddy_info, s, uid, nick, log)
+    safe_task("派猫旅行", t_travel, s, uid, nick, log)
+    safe_task("连签兑换", t_redeem, s, uid, nick, log, streak.get("days"))
+    safe_task("礼包补偿", t_gift_compensation, s, uid, nick, log)
+    safe_task("首次Buddy", t_first_buddy, s, uid, nick, log)
+    safe_task("补签卡", t_makeup, s, uid, nick, log)
+    safe_task("工作台", t_workstation, s, uid, nick, log, tok)
+    safe_task("新任务检测", t_unknown_tasks, s, uid, nick, log)
     # 领奖
     log("  🎁 ── 领奖 ──")
-    r = s.get(BASE + "/v2/activity/growth/tasks", timeout=25, verify=False).json()
+    try:
+        r = s.get(BASE + "/v2/activity/growth/tasks", timeout=25, verify=False).json()
+    except Exception as exc:
+        log("   ⚠️ 领奖列表跳过: %s" % type(exc).__name__)
+        r = {}
     n = 0
     for t in r.get("data", {}).get("tasks", []):
         if isinstance(t, dict) and t.get("accept_status") == "completed":
@@ -1667,10 +1679,16 @@ def run_account(idx, acc, do_desktop):
     if n == 0:
         log("   无待领奖励")
     # 终态
-    st_all = s.get(BASE + "/v2/activity/growth/tasks", timeout=25, verify=False).json().get("data", {}).get("tasks", [])
+    try:
+        st_all = s.get(BASE + "/v2/activity/growth/tasks", timeout=25, verify=False).json().get("data", {}).get("tasks", [])
+    except Exception:
+        st_all = []
     done = sum(1 for t in st_all if isinstance(t, dict) and t.get("accept_status") in ("claimed", "completed"))
     rest = [t.get("task_code") for t in st_all if isinstance(t, dict) and t.get("accept_status") not in ("claimed", "completed")]
-    prof2 = s.get(BASE + "/v2/activity/growth/profile", timeout=25, verify=False).json().get("data", {})
+    try:
+        prof2 = s.get(BASE + "/v2/activity/growth/profile", timeout=25, verify=False).json().get("data", {})
+    except Exception:
+        prof2 = {}
     summary.update({"done": done, "total": len(st_all), "rest": rest,
                     "level": prof2.get("level", "?"), "energy": energy})
     log("🏁 %s: 完成%s/%s 等级%s 剩余: %s" % (acc.get("note", ""), done, len(st_all), prof2.get("level", "?"),
