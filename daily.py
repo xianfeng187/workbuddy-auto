@@ -1635,6 +1635,15 @@ def run_account(idx, acc, do_desktop):
     log("🌱 成长: 等级%s 连签%s天 能量%s 累签%s天" % (prof.get("level", "?"), streak.get("days", "?"), energy, signed))
     if QUERY_ONLY:
         return msgs, {"idx": idx, "note": acc.get("note", ""), "done": 0, "total": 0, "rest": [], "level": "?", "energy": "?"}
+    # 默认只签到：所有成长任务、领奖、模拟客户端行为全部不执行。
+    # 只有显式设置 WB_FULL_TASKS=1 时，才保留旧版完整任务流程。
+    if os.environ.get("WB_FULL_TASKS", "").strip() != "1":
+        log("  ☁️ ── 仅签到模式（成长任务已禁用） ──")
+        safe_task("签到", t_sign, s, uid, nick, log)
+        summary.update({"done": 0, "total": 0, "rest": [],
+                        "level": prof.get("level", "?"), "energy": energy})
+        log("🏁 %s: 仅签到完成" % acc.get("note", ""))
+        return msgs, summary
     # 桌面任务先做（新账号必须先有真实桌面会话，否则接受会被回滚、遥测不计数）
     need_rich = prog(s, "RichMeow_Chat")[0] not in ("completed", "claimed")
     need_skill = prog(s, "skill_1")[0] not in ("completed", "claimed")
