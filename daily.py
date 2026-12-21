@@ -93,30 +93,6 @@ BASE = "https://www.workbuddy.cn"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) WorkBuddy/5.5.4 Chrome/138.0.7204.251 Electron/37.10.3 Safari/537.36"
 QQ_TPL = "cb_y5Dy46tPQGGWtueMxXbe"          # 企鹅教师助手模板
 
-# ---------- 代理支持 ----------
-# GitHub Actions 等海外 CI 的出口 IP 会被 workbuddy.cn 判定为异地登录，
-# 触发服务端撤销 session，导致桌面客户端被踢下线要求重新登录。
-# 配置 WB_PROXY（国内 HTTP 代理，如 http://host:port）后，所有对远程 API 的请求
-# 走该代理，出口 IP 与客户端一致，避免风控。不配置则行为完全不变。
-WB_PROXY = os.environ.get("WB_PROXY", "").strip()
-
-
-def _remote_session():
-    """创建访问远程 API 的会话；配置了 WB_PROXY 时显式注入代理。
-    注意：脚本各处设 trust_env=False 忽略系统代理，因此必须显式设置 proxies。"""
-    s = requests.Session()
-    s.trust_env = False
-    if WB_PROXY:
-        s.proxies = {"http": WB_PROXY, "https": WB_PROXY}
-    return s
-
-
-def _local_session():
-    """访问本机地址（127.0.0.1 守护进程）的会话，绝不走代理。"""
-    s = requests.Session()
-    s.trust_env = False
-    return s
-
 
 # ---------- 专家市场数据（内联，无需外部模块） ----------
 EXPERT_MARKETPLACE_URL = "https://acc-1258344699.cos.accelerate.myqcloud.com/workbuddy/expert-marketplace/expert_center.json"
@@ -135,7 +111,8 @@ def fetch_expert_marketplace():
     if _expert_cache is not None:
         return _expert_cache
     try:
-        s = _remote_session()
+        s = requests.Session()
+        s.trust_env = False
         s.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
         r = s.get(EXPERT_MARKETPLACE_URL, timeout=15, verify=False)
         if r.status_code == 200:
@@ -253,7 +230,7 @@ def jwt_user(tok):
 
 def refresh_one(rt):
     """刷新单个RT，返回 (新AT, 新RT) 或 (None, 错误信息)"""
-    s = _remote_session()
+    s = requests.Session(); s.trust_env = False
     r = s.post(REFRESH_URL, json={}, timeout=20, verify=False,
                headers={"X-Refresh-Token": rt, "X-Auth-Refresh-Source": "plugin",
                         "Content-Type": "application/json"})
@@ -328,23 +305,7 @@ def _rebuild_token_file(store):
 
 
 def auto_refresh():
-    """启动前自动续期：距上次刷新超10天(或AT快过期)的账号自动刷新。
-
-    纯消费模式（自动识别，无需配置）：本机 launchd 定时把客户端最新凭证同步到
-    私有仓库的 wb_refresh_tokens.json，并带 updated 字段标记。一旦检测到该标记，
-    云端只消费、不刷新 RT，也不合并 Secret 的旧 RT——否则与本机客户端共用一条
-    轮换链会互相把对方顶成 revoked，且 Secret 旧 RT 会被当新账号重新注入污染缓存。
-    只有 store 里完全没有本机同步标记时，才回退到旧的自举/刷新逻辑（首次部署兜底）。
-    """
-    # 自动检测本机同步标记：任一账号带 updated 字段即视为本机在维护凭证
-    try:
-        _probe = json.load(open(REFRESH_STORE, encoding="utf-8")) if os.path.exists(REFRESH_STORE) else {}
-    except Exception:
-        _probe = {}
-    _local_synced = any(isinstance(v, dict) and v.get("updated") for v in _probe.values())
-    if _local_synced or os.environ.get("WB_NO_REFRESH", "").strip() == "1":
-        print("🔒 [续期] 纯消费模式：使用本机同步的最新凭证，不刷新 RT")
-        return
+    """启动前自动续期：距上次刷新超10天(或AT快过期)的账号自动刷新"""
     # 环境变量里的新RT合并进 store（支持随时用变量补充账号）
     env_rt = os.environ.get("WORKBUDDY_REFRESH_TOKEN", "").strip()
     if env_rt:
@@ -442,7 +403,7 @@ NO_DESKTOP = "--no-desktop" in sys.argv
 
 # ---------- 基础 ----------
 def new_api(tok):
-    s = _remote_session()
+    s = requests.Session(); s.trust_env = False
     s.headers.update({"Authorization": "Bearer " + tok, "Content-Type": "application/json",
                       "Accept": "application/json, text/plain, */*", "Origin": BASE,
                       "Referer": BASE + "/profile/growth-center", "User-Agent": UA})
