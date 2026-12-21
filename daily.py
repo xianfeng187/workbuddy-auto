@@ -305,7 +305,17 @@ def _rebuild_token_file(store):
 
 
 def auto_refresh():
-    """启动前自动续期：距上次刷新超10天(或AT快过期)的账号自动刷新"""
+    """启动前自动续期：距上次刷新超10天(或AT快过期)的账号自动刷新。
+
+    WB_NO_REFRESH=1 时完全跳过（纯消费模式）：本机 launchd 会定时把客户端
+    最新凭证同步到私有仓库的 wb_refresh_tokens.json，云端只需消费，不再自行
+    刷新 RT——否则会与本机客户端共用一条轮换链，互相把对方的 RT 顶成 revoked。
+    注意：合并 Secret 的逻辑也必须一并跳过，否则 Secret 里的旧 RT 会被当新账号
+    重新注入 store，污染本机同步进来的新鲜凭证。
+    """
+    if os.environ.get("WB_NO_REFRESH", "").strip() == "1":
+        print("🔒 [续期] 纯消费模式：跳过自动刷新，使用本机同步的最新凭证")
+        return
     # 环境变量里的新RT合并进 store（支持随时用变量补充账号）
     env_rt = os.environ.get("WORKBUDDY_REFRESH_TOKEN", "").strip()
     if env_rt:
